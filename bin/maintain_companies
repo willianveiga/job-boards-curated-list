@@ -1,0 +1,51 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'json'
+require 'optparse'
+require_relative '../lib/hiring_catalog/catalog'
+require_relative '../lib/hiring_catalog/registry'
+require_relative '../lib/hiring_catalog/version'
+
+parser = OptionParser.new do |config|
+  config.banner = 'Usage: bin/maintain_companies JOB_BOARD COMMAND [COMPANY ...]'
+  config.on('-v', '--version', 'Print version') do
+    puts HiringCatalog::VERSION
+    exit
+  end
+end
+parser.parse!
+
+job_board = ARGV.shift
+command = ARGV.shift
+abort parser.to_s unless %w[add remove list].include?(command)
+
+begin
+  file = HiringCatalog::Registry.fetch(job_board)
+rescue HiringCatalog::Error => e
+  abort e.message
+end
+catalog = HiringCatalog::Catalog.new(JSON.parse(File.read(file)))
+
+case command
+when 'add'
+  abort 'Provide at least one company to add' if ARGV.empty?
+  begin
+    catalog.add(ARGV)
+  rescue HiringCatalog::Error => e
+    abort e.message
+  end
+when 'remove'
+  abort 'Provide at least one company to remove' if ARGV.empty?
+  begin
+    catalog.remove(ARGV)
+  rescue HiringCatalog::Error => e
+    abort e.message
+  end
+when 'list'
+  abort 'The list command does not accept company arguments' unless ARGV.empty?
+end
+
+json = JSON.pretty_generate(catalog.to_h) << "\n"
+File.write(file, json) unless command == 'list'
+puts json

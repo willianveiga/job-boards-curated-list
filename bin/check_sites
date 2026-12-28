@@ -1,0 +1,41 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'json'
+require 'optparse'
+require_relative '../lib/hiring_catalog/catalog'
+require_relative '../lib/hiring_catalog/failure_reporter'
+require_relative '../lib/hiring_catalog/registry'
+require_relative '../lib/hiring_catalog/url_checker'
+require_relative '../lib/hiring_catalog/version'
+
+options = { timeout: 10, delay: HiringCatalog::UrlChecker::DEFAULT_DELAY }
+
+OptionParser.new do |parser|
+  parser.banner = 'Usage: bin/check_sites JOB_BOARD [options]'
+  parser.on('-v', '--version', 'Print version') do
+    puts HiringCatalog::VERSION
+    exit
+  end
+  parser.on('-t', '--timeout SECONDS', Integer, 'Request timeout (default: 10)') { |value| options[:timeout] = value }
+  parser.on('-d', '--delay SECONDS', Float, 'Delay between requests (default: 2.0)') { |value| options[:delay] = value }
+end.parse!
+
+abort 'Delay cannot be negative' if options[:delay].negative?
+job_board = ARGV.shift
+abort 'Provide exactly one job board' unless job_board && ARGV.empty?
+
+begin
+  catalog_file = HiringCatalog::Registry.fetch(job_board)
+rescue HiringCatalog::Error => e
+  abort e.message
+end
+catalog = HiringCatalog::Catalog.new(JSON.parse(File.read(catalog_file)))
+
+checker = HiringCatalog::UrlChecker.new(timeout: options[:timeout])
+results = checker.check_all(catalog.sites, delay: options[:delay])
+failures = results.reject { |result| result['success'] }
+HiringCatalog::FailureReporter.new(job_board: job_board).report(failures)
+
+puts "All #{results.length} companies are reachable" if failures.empty?
+exit(failures.empty? ? 0 : 1)

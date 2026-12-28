@@ -1,0 +1,4 @@
+/.bundle/
+/coverage/
+/.rubocop_cache/
+/.rspec_status
